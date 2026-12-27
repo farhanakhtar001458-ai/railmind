@@ -1,0 +1,69 @@
+# =============================================================================
+# RailMind — Root .dockerignore
+# Prevents secrets, local virtualenvs, caches, databases, and build outputs
+# from entering Docker build contexts or image layers.
+# =============================================================================
+
+# Version control & CI metadata
+.git
+.gitignore
+.gitattributes
+.github
+
+# Secrets & environment files (never bake into image layers)
+.env
+.env.*
+**/.env
+**/.env.*
+*.pem
+*.key
+*.crt
+
+# Documentation & non-runtime files
+docs
+reports
+**/reports
+*.md
+!README.md
+
+# Python virtualenvs, caches & local databases
+**/.venv
+**/venv
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/.ruff_cache
+**/.mypy_cache
+**/.coverage
+**/htmlcov
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/*.db-journal
+**/*.sqlite
+**/*.sqlite3
+
+# ML / RL local artifacts
+backend/artifacts/models/*
+!backend/artifacts/models/.gitkeep
+
+# Node / Next.js caches & build outputs
+**/node_modules
+**/.next
+**/out
+**/dist
+**/*.tsbuildinfo
+npm-debug.log*
+
+# Test artifacts & Playwright
+playwright-report
+test-results
+blob-report
+playwright/.cache
+
+# Logs & OS junk
+**/*.log
+.DS_Store
+Thumbs.db
+.vscode
+.idea

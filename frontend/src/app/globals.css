@@ -1,0 +1,242 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --rm-canvas: #0d1117;
+  --rm-surface: #141922;
+  --rm-elevated: #1b222e;
+  --rm-hover: #212a38;
+  --rm-border: #252c38;
+  --rm-border-strong: #3d4859;
+  --rm-text-primary: #e6edf3;
+  --rm-text-secondary: #9aa7b8;
+  --rm-text-muted: #7d899b;
+  --rm-green: #22c55e;
+  --rm-green-dim: #112a1d;
+  --rm-amber: #f59e0b;
+  --rm-amber-dim: #2c210e;
+  --rm-red: #ef4444;
+  --rm-red-dim: #2f1417;
+  --rm-cyan: #38bdf8;
+  --rm-cyan-dim: #102536;
+  --rm-slate: #64748b;
+  --rm-slate-dim: #1b2431;
+}
+
+@theme inline {
+  --color-canvas: var(--rm-canvas);
+  --color-surface: var(--rm-surface);
+  --color-elevated: var(--rm-elevated);
+  --color-border-hairline: var(--rm-border);
+  --color-border-strong: var(--rm-border-strong);
+  --color-text-primary: var(--rm-text-primary);
+  --color-text-secondary: var(--rm-text-secondary);
+  --color-text-muted: var(--rm-text-muted);
+  --color-signal-green: var(--rm-green);
+  --color-signal-amber: var(--rm-amber);
+  --color-signal-red: var(--rm-red);
+  --color-steel-cyan: var(--rm-cyan);
+  --color-slate-blue: var(--rm-slate);
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+}
+
+html,
+body {
+  background-color: var(--rm-canvas);
+  color: var(--rm-text-primary);
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  overflow-x: clip;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Skip link: accessible on focus */
+.skip-link {
+  position: fixed;
+  inset-block-start: -100%;
+  inset-inline-start: 1rem;
+  z-index: 100;
+  padding: 0.5rem 0.875rem;
+  background-color: var(--rm-elevated);
+  color: var(--rm-text-primary);
+  border: 2px solid var(--rm-cyan);
+  border-radius: 0.375rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.skip-link:focus-visible {
+  inset-block-start: 0.75rem;
+}
+
+/* Accessible focus rings */
+:where(a, button, input, select, textarea, summary, [tabindex="0"]):focus-visible {
+  outline: 2px solid var(--rm-cyan);
+  outline-offset: 2px;
+}
+
+/* Below-the-fold panel containment with @supports fallback */
+.heavy-panel-deferred {
+  contain: layout style;
+}
+
+@supports (content-visibility: auto) {
+  .heavy-panel-deferred {
+    content-visibility: auto;
+    contain-intrinsic-size: auto none auto 300px;
+  }
+}
+
+/* Native modal dialog styling and scroll containment */
+dialog.rm-dialog {
+  background-color: var(--rm-surface);
+  color: var(--rm-text-primary);
+  border: 1px solid var(--rm-border-strong);
+  border-radius: 0.5rem;
+  padding: 0;
+  max-inline-size: min(32rem, calc(100dvw - 2rem));
+  inline-size: 100%;
+  margin: auto;
+}
+
+dialog.rm-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.rm-dialog::backdrop {
+  background-color: rgba(6, 9, 13, 0.78);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Mobile drawer dialog anchored left */
+dialog.rm-drawer {
+  background-color: var(--rm-surface);
+  color: var(--rm-text-primary);
+  border: 0;
+  border-inline-end: 1px solid var(--rm-border-strong);
+  padding: 0;
+  margin: 0;
+  inline-size: min(18rem, 85dvw);
+  block-size: 100dvh;
+  max-block-size: 100dvh;
+}
+
+dialog.rm-drawer:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.rm-drawer::backdrop {
+  background-color: rgba(6, 9, 13, 0.76);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Custom restrained dark scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #313b4b #11161f;
+}
+
+/* Brand-consistent native form accents */
+input[type="range"],
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--rm-cyan);
+}
+
+/* Subtle horizontal hairlines for CTC tables */
+.rm-table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+}
+
+.rm-table thead th {
+  text-align: start;
+  padding: 0.625rem 0.75rem;
+  color: var(--rm-text-secondary);
+  font-weight: 600;
+  font-size: 0.7rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  border-block-end: 1px solid var(--rm-border);
+  background-color: #11161f;
+  white-space: nowrap;
+}
+
+.rm-table tbody td,
+.rm-table tbody th {
+  padding: 0.5625rem 0.75rem;
+  border-block-end: 1px solid #1d2430;
+  vertical-align: middle;
+  color: var(--rm-text-primary);
+}
+
+.rm-table tbody tr:hover {
+  background-color: #19202c;
+}
+
+/* React Flow control-room styling (no purple, no neon glows) */
+.rm-flow .react-flow__controls {
+  border: 1px solid var(--rm-border-strong);
+  border-radius: 0.375rem;
+  overflow: hidden;
+  box-shadow: none;
+}
+
+.rm-flow .react-flow__controls-button {
+  background-color: var(--rm-elevated);
+  border-bottom: 1px solid var(--rm-border);
+  color: var(--rm-text-primary);
+  fill: var(--rm-text-primary);
+}
+
+.rm-flow .react-flow__controls-button:hover {
+  background-color: var(--rm-hover);
+}
+
+.rm-flow .react-flow__attribution {
+  background-color: rgba(13, 17, 23, 0.85);
+  color: var(--rm-text-muted);
+  font-size: 10px;
+}
+
+.rm-flow .react-flow__attribution a {
+  color: var(--rm-text-secondary);
+}
+
+/* Contrast & Forced-Colors accessibility support */
+@media (prefers-contrast: more) {
+  :root {
+    --rm-border: #4d5a70;
+    --rm-border-strong: #6b7a94;
+    --rm-text-muted: #b0bccd;
+    --rm-text-secondary: #cbd5e1;
+  }
+}
+
+@media (forced-colors: active) {
+  [aria-current="page"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .rm-table thead th,
+  .rm-table tbody td {
+    border-color: CanvasText;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,222 @@
+name: Main — Full CI, Integration & Docker Validation
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: main-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  backend-ci:
+    name: Backend Lint & Full Test Suite (SQLite)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      APP_ENV: test
+      DATABASE_URL: sqlite:///./test_main.db
+      DEFAULT_SEED: "42"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Lint with Ruff
+        run: ruff check --exclude .venv .
+
+      - name: Run full pytest suite with coverage
+        run: |
+          mkdir -p reports
+          pytest -v --tb=short --cov=app --cov-report=term-missing --cov-report=xml:reports/coverage.xml --junitxml=reports/pytest-main.xml
+
+      - name: Clean up temporary SQLite test DB
+        if: always()
+        run: rm -f test_main.db test_main.db-wal test_main.db-shm
+
+      - name: Upload backend test & coverage artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: main-backend-reports
+          path: backend/reports/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  backend-postgres-integration:
+    name: Backend PostgreSQL 16 Schema & Connectivity Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: railmind_test
+          POSTGRES_USER: railmind
+          POSTGRES_PASSWORD: ci_ephemeral_only_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U railmind -d railmind_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      APP_ENV: test
+      DATABASE_URL: postgresql+psycopg://railmind:ci_ephemeral_only_password@127.0.0.1:5432/railmind_test
+      DEFAULT_SEED: "42"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Verify PostgreSQL schema initialization & table count
+        run: |
+          python - <<'PY'
+          from sqlalchemy import inspect, text
+          from app.database.session import engine, init_db
+
+          init_db()
+          inspector = inspect(engine)
+          tables = sorted(inspector.get_table_names())
+          print(f"PostgreSQL tables initialized ({len(tables)}): {', '.join(tables)}")
+          if not tables:
+              raise SystemExit("ERROR: Zero tables created in PostgreSQL.")
+          with engine.connect() as conn:
+              conn.execute(text("SELECT 1"))
+          print("PostgreSQL connectivity and schema check passed.")
+          PY
+
+      - name: Check Alembic migration metadata (if migrations exist)
+        run: |
+          if [ -d "alembic/versions" ] && [ -n "$(find alembic/versions -maxdepth 1 -name '*.py' -print -quit)" ]; then
+            echo "Checking Alembic revision metadata..."
+            alembic heads
+            alembic current || true
+          else
+            echo "No Alembic migration scripts found yet; skipped Alembic revision check."
+          fi
+
+  frontend-ci:
+    name: Frontend Lint, Typecheck & Production Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      NEXT_PUBLIC_API_URL: http://localhost:8000
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Production build
+        run: npm run build
+
+  docker-build-validation:
+    name: Docker Compose & Multi-Stage Image Build Validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: [backend-ci, frontend-ci]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate docker-compose.yml config
+        run: docker compose config --quiet
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build backend Docker image (validation only — no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          push: false
+          load: false
+          tags: railmind-api:ci
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Build frontend Docker image (validation only — no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile
+          push: false
+          load: false
+          build-args: |
+            NEXT_PUBLIC_API_URL=http://localhost:8000
+          tags: railmind-web:ci
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+  deploy-gate-notice:
+    name: Manual Deployment Approval Gate Notice
+    runs-on: ubuntu-latest
+    needs: [backend-postgres-integration, docker-build-validation]
+    steps:
+      - name: Document no-auto-deploy boundary
+        run: |
+          {
+            echo "## Deployment Gate"
+            echo ""
+            echo "All main-branch CI, PostgreSQL schema checks, and Docker image builds passed."
+            echo ""
+            echo "- **No automatic cloud deployment was executed.**"
+            echo "- Render backend (`render.yaml`, `autoDeploy: false`) and Vercel frontend (`vercel.json`) require explicit human approval, connected cloud accounts, and configured environment variables/secrets."
+            echo "- See \`docs/AUTOMATION_RUNBOOK.md\` for rollout and verification steps."
+          } >> "$GITHUB_STEP_SUMMARY"

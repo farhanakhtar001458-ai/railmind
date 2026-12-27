@@ -1,0 +1,5 @@
+# Optional extended RL dependencies (heavy PyTorch wheel).
+# Core RailMind ships with a verified pure-NumPy contextual Q / policy-gradient trainer
+# inside the Gymnasium RailDispatchEnv with zero GPU/CUDA requirement.
+stable-baselines3>=2.5,<3.0
+torch>=2.5,<3.0

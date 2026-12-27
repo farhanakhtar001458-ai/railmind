@@ -1,0 +1,142 @@
+name: Scheduled — Deployment Health Check
+
+on:
+  schedule:
+    # Every 6 hours UTC (00:00, 06:00, 12:00, 18:00 UTC)
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: railmind-healthcheck
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    name: Probe Live Endpoints (Graceful Skip When Unset)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BACKEND_HEALTH_URL: ${{ vars.BACKEND_HEALTH_URL || secrets.BACKEND_HEALTH_URL }}
+      FRONTEND_URL: ${{ vars.FRONTEND_URL || secrets.FRONTEND_URL }}
+    steps:
+      - name: Check backend health endpoint
+        id: backend_probe
+        run: |
+          set -euo pipefail
+          if [ -z "${BACKEND_HEALTH_URL:-}" ]; then
+            echo "SKIPPED: BACKEND_HEALTH_URL is not configured in repository variables or secrets."
+            echo "status=skipped" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          case "${BACKEND_HEALTH_URL}" in
+            http://*|https://*) ;;
+            *)
+              echo "ERROR: BACKEND_HEALTH_URL must start with http:// or https://"
+              echo "status=invalid" >> "$GITHUB_OUTPUT"
+              exit 1
+              ;;
+          esac
+
+          # Retry up to 3 times with delay to accommodate Render free-tier cold starts (~30-60s)
+          attempt=1
+          max_attempts=3
+          ok=0
+          http_code="000"
+          while [ "$attempt" -le "$max_attempts" ]; do
+            echo "Backend health check attempt ${attempt}/${max_attempts}..."
+            body_file="$(mktemp)"
+            http_code="$(curl --silent --show-error --location --proto '=http,https' \
+              --max-time 35 --output "$body_file" --write-out '%{http_code}' \
+              "${BACKEND_HEALTH_URL}" || echo "000")"
+            if [ "$http_code" = "200" ]; then
+              if grep -q '"status"' "$body_file"; then
+                rm -f "$body_file"
+                ok=1
+                break
+              fi
+              echo "Attempt ${attempt}: HTTP 200 received, but JSON payload missing 'status' field."
+            else
+              echo "Attempt ${attempt}: HTTP ${http_code}."
+            fi
+            rm -f "$body_file"
+            if [ "$attempt" -lt "$max_attempts" ]; then
+              sleep 20
+            fi
+            attempt=$((attempt + 1))
+          done
+
+          if [ "$ok" -eq 1 ]; then
+            echo "PASS: Backend health endpoint responded HTTP 200 with valid status payload."
+            echo "status=pass" >> "$GITHUB_OUTPUT"
+          else
+            echo "FAIL: Backend health endpoint failed after ${max_attempts} attempts (last HTTP ${http_code})."
+            echo "status=fail" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+
+      - name: Check frontend endpoint
+        id: frontend_probe
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          if [ -z "${FRONTEND_URL:-}" ]; then
+            echo "SKIPPED: FRONTEND_URL is not configured in repository variables or secrets."
+            echo "status=skipped" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          case "${FRONTEND_URL}" in
+            http://*|https://*) ;;
+            *)
+              echo "ERROR: FRONTEND_URL must start with http:// or https://"
+              echo "status=invalid" >> "$GITHUB_OUTPUT"
+              exit 1
+              ;;
+          esac
+
+          attempt=1
+          max_attempts=3
+          ok=0
+          http_code="000"
+          while [ "$attempt" -le "$max_attempts" ]; do
+            echo "Frontend health check attempt ${attempt}/${max_attempts}..."
+            http_code="$(curl --silent --show-error --location --proto '=http,https' \
+              --max-time 25 --output /dev/null --write-out '%{http_code}' \
+              "${FRONTEND_URL}" || echo "000")"
+            if [ "$http_code" -ge 200 ] && [ "$http_code" -lt 400 ]; then
+              ok=1
+              break
+            fi
+            echo "Attempt ${attempt}: HTTP ${http_code}."
+            if [ "$attempt" -lt "$max_attempts" ]; then
+              sleep 10
+            fi
+            attempt=$((attempt + 1))
+          done
+
+          if [ "$ok" -eq 1 ]; then
+            echo "PASS: Frontend endpoint responded HTTP ${http_code}."
+            echo "status=pass" >> "$GITHUB_OUTPUT"
+          else
+            echo "FAIL: Frontend endpoint failed after ${max_attempts} attempts (last HTTP ${http_code})."
+            echo "status=fail" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+
+      - name: Write health check summary
+        if: always()
+        run: |
+          {
+            echo "## RailMind Scheduled Health Check"
+            echo ""
+            echo "| Target | Status |"
+            echo "|---|---|"
+            echo "| Backend (\`BACKEND_HEALTH_URL\`) | \`${{ steps.backend_probe.outputs.status || 'unknown' }}\` |"
+            echo "| Frontend (\`FRONTEND_URL\`) | \`${{ steps.frontend_probe.outputs.status || 'unknown' }}\` |"
+            echo ""
+            echo "> If a target shows \`skipped\`, set the matching GitHub repository variable or secret once live cloud deployment is verified."
+          } >> "$GITHUB_STEP_SUMMARY"
